@@ -13,21 +13,28 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  Eye,
+  Lock,
   Minus,
   Plus,
   Search,
+  Sparkles,
   Store,
+  Trash2,
+  Unlock,
   UserPlus,
   Users,
   Wifi,
   WifiOff,
   X,
   XCircle,
-  Sparkles,
-  Trash2,
 } from 'lucide-react';
 import { db } from './firebase';
 import { INITIAL_PARTICIPANTS } from './data/initialData';
+
+// Ganti kode PIN panitia di baris ini sesuai keinginan Anda
+const EDITOR_PIN = '2010';
+const EDITOR_STORAGE_KEY = 'phinisi_iceland_editor_mode';
 
 const COLLECTION_NAME = 'participants_iceland_20th';
 const WILS = ['DKI', 'BTN', 'BDB'];
@@ -62,9 +69,21 @@ export default function App() {
   const [syncError, setSyncError] = useState('');
   const [seeding, setSeeding] = useState(false);
 
-  const [activeTab, setActiveTab] = useState('toko'); // 'toko' | 'internal' | 'walkin'
+  // Mode Editor vs Viewer
+  const [isEditor, setIsEditor] = useState(() => {
+    try {
+      return localStorage.getItem(EDITOR_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [showPinModal, setShowPinModal] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
+
+  const [activeTab, setActiveTab] = useState('toko');
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'pending' | 'checked_in' | 'konfirmasi_hadir'
+  const [statusFilter, setStatusFilter] = useState('all');
   const [wilFilter, setWilFilter] = useState('ALL');
 
   const [showAddModal, setShowAddModal] = useState(false);
@@ -115,6 +134,32 @@ export default function App() {
     );
     return () => unsub();
   }, [seeding]);
+
+  function handleUnlockEditor(e) {
+    e.preventDefault();
+    if (pinInput.trim() === EDITOR_PIN) {
+      setIsEditor(true);
+      try {
+        localStorage.setItem(EDITOR_STORAGE_KEY, 'true');
+      } catch {
+        // ignore storage errors
+      }
+      setShowPinModal(false);
+      setPinInput('');
+      setPinError('');
+    } else {
+      setPinError('PIN salah. Silakan coba lagi.');
+    }
+  }
+
+  function handleLockEditor() {
+    setIsEditor(false);
+    try {
+      localStorage.removeItem(EDITOR_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   // Metrics calculation
   const metrics = useMemo(() => {
@@ -205,8 +250,9 @@ export default function App() {
     });
   }, [participants, activeTab, wilFilter, statusFilter, search]);
 
-  // Actions
+  // Actions (guarded by isEditor)
   async function handleCheckIn(item) {
+    if (!isEditor) return;
     const defaultPax = item.actualPax > 0 ? item.actualPax : Math.max(1, Number(item.invitedPax) || 1);
     await updateDoc(doc(db, COLLECTION_NAME, item.id), {
       status: 'checked_in',
@@ -216,6 +262,7 @@ export default function App() {
   }
 
   async function handleStatusChange(item, newStatus) {
+    if (!isEditor) return;
     const updates = { status: newStatus };
     if (newStatus === 'checked_in') {
       updates.actualPax = item.actualPax > 0 ? item.actualPax : Math.max(1, Number(item.invitedPax) || 1);
@@ -228,6 +275,7 @@ export default function App() {
   }
 
   async function handlePaxChange(item, delta) {
+    if (!isEditor) return;
     const nextPax = Math.max(0, (Number(item.actualPax) || 0) + delta);
     const updates = { actualPax: nextPax };
     if (nextPax > 0 && item.status !== 'checked_in') {
@@ -241,19 +289,20 @@ export default function App() {
   }
 
   async function handleNotesBlur(item, val) {
+    if (!isEditor) return;
     if ((item.notes || '') === val) return;
     await updateDoc(doc(db, COLLECTION_NAME, item.id), { notes: val });
   }
 
   async function handleDeleteWalkIn(item) {
-    if (!item.isWalkIn) return;
+    if (!isEditor || !item.isWalkIn) return;
     if (!window.confirm(`Hapus peserta walk-in "${item.nama}"?`)) return;
     await deleteDoc(doc(db, COLLECTION_NAME, item.id));
   }
 
   async function handleAddWalkIn(e) {
     e.preventDefault();
-    if (!newForm.nama.trim()) return;
+    if (!isEditor || !newForm.nama.trim()) return;
     const id = `walkin-${Date.now()}`;
     const payload = {
       id,
@@ -295,7 +344,6 @@ export default function App() {
   function handleExportExcel() {
     const wb = XLSX.utils.book_new();
 
-    // Sheet 1: Rekap Persentase
     const rekapRows = [
       ['REKAP KEHADIRAN — PHINISI ICELAND 20TH (7 DEC)'],
       ['Waktu Export', new Date().toLocaleString('id-ID')],
@@ -342,7 +390,6 @@ export default function App() {
     ];
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rekapRows), 'Rekap Persentase');
 
-    // Sheet 2: Daftar Toko
     const tokoRows = participants
       .filter((p) => p.type === 'toko' && !p.isWalkIn)
       .map((p, i) => ({
@@ -360,7 +407,6 @@ export default function App() {
       }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tokoRows), 'Daftar Toko');
 
-    // Sheet 3: Daftar Internal
     const intRows = participants
       .filter((p) => p.type === 'internal' && !p.isWalkIn)
       .map((p, i) => ({
@@ -375,7 +421,6 @@ export default function App() {
       }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(intRows), 'Daftar Internal');
 
-    // Sheet 4: Walk-in & Tambahan
     const walkRows = participants
       .filter((p) => p.isWalkIn)
       .map((p, i) => ({
@@ -402,7 +447,7 @@ export default function App() {
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
                 Phinisi – Iceland 20th
               </h1>
@@ -415,18 +460,52 @@ export default function App() {
                   <Wifi className="h-3.5 w-3.5" /> Live Sync
                 </span>
               )}
+              {isEditor ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
+                  <Unlock className="h-3 w-3" /> Editor
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                  <Eye className="h-3 w-3" /> Viewer
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-500">Dashboard & Presensi Kehadiran • 7 Desember (DKI – BTN – BDB)</p>
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => setShowAddModal(true)}
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 active:scale-[0.98]"
-            >
-              <UserPlus className="h-4 w-4" />
-              <span>Walk-in</span>
-            </button>
+            {isEditor ? (
+              <>
+                <button
+                  onClick={() => setShowAddModal(true)}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 active:scale-[0.98]"
+                >
+                  <UserPlus className="h-4 w-4" />
+                  <span>Walk-in</span>
+                </button>
+                <button
+                  onClick={handleLockEditor}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 text-sm font-semibold text-amber-800 hover:bg-amber-100"
+                  title="Kembali ke Mode Viewer"
+                >
+                  <Lock className="h-4 w-4" />
+                  <span className="hidden sm:inline">Kunci</span>
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={() => {
+                  setPinInput('');
+                  setPinError('');
+                  setShowPinModal(true);
+                }}
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 active:scale-[0.98]"
+              >
+                <Lock className="h-4 w-4" />
+                <span>Masuk Editor</span>
+              </button>
+            )}
+
             <button
               onClick={handleExportExcel}
               className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 active:scale-[0.98]"
@@ -447,7 +526,6 @@ export default function App() {
 
         {/* Top Summary Cards */}
         <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {/* Toko Undangan */}
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Toko Undangan</span>
@@ -473,7 +551,6 @@ export default function App() {
             </p>
           </div>
 
-          {/* Internal & AB1 */}
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Internal & AB1</span>
@@ -499,7 +576,6 @@ export default function App() {
             </p>
           </div>
 
-          {/* Walk-in & Tambahan */}
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Walk-in / Tambahan</span>
@@ -514,7 +590,6 @@ export default function App() {
             </p>
           </div>
 
-          {/* Grand Total Headcount */}
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 shadow-sm">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-emerald-800">Total Orang di Lokasi</span>
@@ -563,7 +638,6 @@ export default function App() {
 
         {/* Registration List Section */}
         <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-          {/* Tabs */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 pt-3">
             <div className="flex gap-1">
               {[
@@ -586,7 +660,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* Search & Filters */}
           <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -634,7 +707,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* List Items */}
           <div className="divide-y divide-slate-100">
             {loading ? (
               <div className="p-8 text-center text-sm text-slate-500">Memuat data real-time dari Firebase...</div>
@@ -692,80 +764,100 @@ export default function App() {
                         )}
                       </div>
 
-                      <input
-                        type="text"
-                        defaultValue={item.notes || ''}
-                        onBlur={(e) => handleNotesBlur(item, e.target.value)}
-                        placeholder="Tambah catatan singkat (opsional)..."
-                        className="mt-1 w-full max-w-md rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-600 hover:border-slate-200 focus:border-indigo-400 focus:bg-white focus:outline-none"
-                      />
+                      {isEditor ? (
+                        <input
+                          type="text"
+                          defaultValue={item.notes || ''}
+                          onBlur={(e) => handleNotesBlur(item, e.target.value)}
+                          placeholder="Tambah catatan singkat (opsional)..."
+                          className="mt-1 w-full max-w-md rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-600 hover:border-slate-200 focus:border-indigo-400 focus:bg-white focus:outline-none"
+                        />
+                      ) : (
+                        item.notes && (
+                          <p className="text-xs italic text-slate-500">Catatan: {item.notes}</p>
+                        )
+                      )}
                     </div>
 
-                    {/* Controls */}
-                    <div className="flex flex-wrap items-center gap-2">
-                      {/* Status H-1 Dropdown */}
-                      <select
-                        value={item.status}
-                        onChange={(e) => handleStatusChange(item, e.target.value)}
-                        className="h-11 rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700"
-                      >
-                        {STATUS_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>{opt.label}</option>
-                        ))}
-                      </select>
-
-                      {/* PAX Stepper */}
-                      <div className="flex items-center rounded-xl border border-slate-300 bg-white">
-                        <button
-                          onClick={() => handlePaxChange(item, -1)}
-                          className="flex h-11 w-11 items-center justify-center text-slate-600 hover:bg-slate-100 active:bg-slate-200"
-                          aria-label="Kurangi PAX"
+                    {/* Controls: Editor vs Viewer */}
+                    {isEditor ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={item.status}
+                          onChange={(e) => handleStatusChange(item, e.target.value)}
+                          className="h-11 rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700"
                         >
-                          <Minus className="h-4 w-4" />
-                        </button>
-                        <div className="min-w-[3.2rem] px-1 text-center">
-                          <div className="text-sm font-bold text-slate-900">{item.actualPax}</div>
-                          <div className="text-[10px] leading-none text-slate-500">
-                            {extraPax > 0 ? <span className="font-bold text-amber-600">+{extraPax} ekstra</span> : 'PAX'}
+                          {STATUS_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                          ))}
+                        </select>
+
+                        <div className="flex items-center rounded-xl border border-slate-300 bg-white">
+                          <button
+                            onClick={() => handlePaxChange(item, -1)}
+                            className="flex h-11 w-11 items-center justify-center text-slate-600 hover:bg-slate-100 active:bg-slate-200"
+                            aria-label="Kurangi PAX"
+                          >
+                            <Minus className="h-4 w-4" />
+                          </button>
+                          <div className="min-w-[3.2rem] px-1 text-center">
+                            <div className="text-sm font-bold text-slate-900">{item.actualPax}</div>
+                            <div className="text-[10px] leading-none text-slate-500">
+                              {extraPax > 0 ? <span className="font-bold text-amber-600">+{extraPax} ekstra</span> : 'PAX'}
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => handlePaxChange(item, 1)}
+                            className="flex h-11 w-11 items-center justify-center text-slate-600 hover:bg-slate-100 active:bg-slate-200"
+                            aria-label="Tambah PAX"
+                          >
+                            <Plus className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        {!isChecked ? (
+                          <button
+                            onClick={() => handleCheckIn(item)}
+                            className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 active:scale-[0.98]"
+                          >
+                            <CheckCircle2 className="h-4 w-4" />
+                            Check-in
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => handleStatusChange(item, 'belum_konfirmasi')}
+                            className="inline-flex h-11 items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                          >
+                            <XCircle className="h-4 w-4" /> Batal
+                          </button>
+                        )}
+
+                        {item.isWalkIn && (
+                          <button
+                            onClick={() => handleDeleteWalkIn(item)}
+                            className="flex h-11 w-11 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
+                            title="Hapus Walk-in"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <div className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-right">
+                          <div className="text-xs font-bold text-slate-900">{item.actualPax} PAX</div>
+                          <div className="text-[10px] text-slate-500">
+                            {extraPax > 0 ? (
+                              <span className="font-bold text-amber-600">+{extraPax} ekstra</span>
+                            ) : isChecked ? (
+                              'Aktual hadir'
+                            ) : (
+                              'Belum hadir'
+                            )}
                           </div>
                         </div>
-                        <button
-                          onClick={() => handlePaxChange(item, 1)}
-                          className="flex h-11 w-11 items-center justify-center text-slate-600 hover:bg-slate-100 active:bg-slate-200"
-                          aria-label="Tambah PAX"
-                        >
-                          <Plus className="h-4 w-4" />
-                        </button>
                       </div>
-
-                      {/* 1-Tap Check-in Button */}
-                      {!isChecked ? (
-                        <button
-                          onClick={() => handleCheckIn(item)}
-                          className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 active:scale-[0.98]"
-                        >
-                          <CheckCircle2 className="h-4 w-4" />
-                          Check-in
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => handleStatusChange(item, 'belum_konfirmasi')}
-                          className="inline-flex h-11 items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-100"
-                        >
-                          <XCircle className="h-4 w-4" /> Batal
-                        </button>
-                      )}
-
-                      {item.isWalkIn && (
-                        <button
-                          onClick={() => handleDeleteWalkIn(item)}
-                          className="flex h-11 w-11 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
-                          title="Hapus Walk-in"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
+                    )}
                   </div>
                 );
               })
@@ -774,8 +866,62 @@ export default function App() {
         </section>
       </main>
 
+      {/* PIN Modal untuk Masuk Mode Editor */}
+      {showPinModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <Lock className="h-4 w-4 text-indigo-600" />
+                <h2 className="text-base font-bold text-slate-900">Masuk Mode Editor</h2>
+              </div>
+              <button
+                onClick={() => setShowPinModal(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUnlockEditor} className="mt-4 space-y-3">
+              <p className="text-xs text-slate-600">
+                Masukkan PIN panitia untuk mengaktifkan tombol check-in, ubah PAX, dan tambah peserta walk-in.
+              </p>
+              <input
+                type="password"
+                inputMode="numeric"
+                autoFocus
+                value={pinInput}
+                onChange={(e) => {
+                  setPinInput(e.target.value);
+                  setPinError('');
+                }}
+                placeholder="Masukkan PIN panitia"
+                className="h-12 w-full rounded-xl border border-slate-300 px-3 text-center text-lg font-bold tracking-widest focus:border-indigo-500 focus:outline-none"
+              />
+              {pinError && <p className="text-xs font-semibold text-rose-600">{pinError}</p>}
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowPinModal(false)}
+                  className="h-11 rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="h-11 rounded-xl bg-indigo-600 px-5 text-sm font-bold text-white hover:bg-indigo-700"
+                >
+                  Buka Akses
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Add Walk-in Modal */}
-      {showAddModal && (
+      {showAddModal && isEditor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
