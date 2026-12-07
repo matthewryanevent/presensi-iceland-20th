@@ -34,7 +34,7 @@ import { db } from './firebase';
 import { INITIAL_PARTICIPANTS } from './data/initialData';
 
 // Ganti kode PIN panitia di baris ini sesuai keinginan Anda
-const EDITOR_PIN = '0712';
+const EDITOR_PIN = '2010';
 const EDITOR_STORAGE_KEY = 'phinisi_iceland_editor_mode';
 
 const COLLECTION_NAME = 'participants_iceland_20th';
