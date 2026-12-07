@@ -16,6 +16,7 @@ import {
   Eye,
   Lock,
   Minus,
+  Pencil,
   Plus,
   Search,
   Sparkles,
@@ -33,7 +34,7 @@ import { db } from './firebase';
 import { INITIAL_PARTICIPANTS } from './data/initialData';
 
 // Ganti kode PIN panitia di baris ini sesuai keinginan Anda
-const EDITOR_PIN = '2010';
+const EDITOR_PIN = '0712';
 const EDITOR_STORAGE_KEY = 'phinisi_iceland_editor_mode';
 
 const COLLECTION_NAME = 'participants_iceland_20th';
@@ -100,6 +101,19 @@ export default function App() {
     notes: '',
   });
 
+  // State untuk Modal Edit Data (2-langkah)
+  const [editingItem, setEditingItem] = useState(null);
+  const [editForm, setEditForm] = useState({
+    nama: '',
+    wil: 'DKI',
+    wilayah: '',
+    strata: '',
+    lapisan: '',
+    jabatan: '',
+    customCategory: '',
+    invitedPax: 0,
+  });
+
   // Real-time Firestore subscription + auto-seed if empty
   useEffect(() => {
     const colRef = collection(db, COLLECTION_NAME);
@@ -154,6 +168,7 @@ export default function App() {
 
   function handleLockEditor() {
     setIsEditor(false);
+    setEditingItem(null);
     try {
       localStorage.removeItem(EDITOR_STORAGE_KEY);
     } catch {
@@ -294,10 +309,57 @@ export default function App() {
     await updateDoc(doc(db, COLLECTION_NAME, item.id), { notes: val });
   }
 
-  async function handleDeleteWalkIn(item) {
-    if (!isEditor || !item.isWalkIn) return;
-    if (!window.confirm(`Hapus peserta walk-in "${item.nama}"?`)) return;
+  function openEditModal(item) {
+    if (!isEditor) return;
+    setEditingItem(item);
+    setEditForm({
+      nama: item.nama || '',
+      wil: item.wil || 'DKI',
+      wilayah: item.wilayah || '',
+      strata: item.strata || '',
+      lapisan: item.lapisan || '',
+      jabatan: item.jabatan || '',
+      customCategory: item.customCategory || '',
+      invitedPax: Number(item.invitedPax) || 0,
+    });
+  }
+
+  async function handleSaveEdit(e) {
+    e.preventDefault();
+    if (!isEditor || !editingItem || !editForm.nama.trim()) return;
+
+    const updates = {
+      nama: editForm.nama.trim().toUpperCase(),
+    };
+
+    if (!editingItem.isWalkIn) {
+      updates.invitedPax = Math.max(0, Number(editForm.invitedPax) || 0);
+    }
+
+    if (editingItem.type === 'toko') {
+      updates.wil = editForm.wil;
+      updates.wilayah = editForm.wilayah.trim().toUpperCase();
+      updates.strata = editForm.strata.trim();
+      updates.lapisan = editForm.lapisan.trim();
+    } else {
+      updates.jabatan = editForm.jabatan.trim().toUpperCase();
+      if (editingItem.type === 'other') {
+        updates.customCategory = editForm.customCategory.trim() || 'Tambahan';
+      }
+    }
+
+    await updateDoc(doc(db, COLLECTION_NAME, editingItem.id), updates);
+    setEditingItem(null);
+  }
+
+  async function handleDeleteParticipant(item) {
+    if (!isEditor || !item) return;
+    const label = item.isWalkIn ? 'peserta walk-in' : item.type === 'toko' ? 'toko undangan' : 'peserta undangan';
+    if (!window.confirm(`Hapus permanen ${label} "${item.nama}" dari daftar?`)) return;
     await deleteDoc(doc(db, COLLECTION_NAME, item.id));
+    if (editingItem?.id === item.id) {
+      setEditingItem(null);
+    }
   }
 
   async function handleAddWalkIn(e) {
@@ -832,15 +894,14 @@ export default function App() {
                           </button>
                         )}
 
-                        {item.isWalkIn && (
-                          <button
-                            onClick={() => handleDeleteWalkIn(item)}
-                            className="flex h-11 w-11 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
-                            title="Hapus Walk-in"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
+                        <button
+                          onClick={() => openEditModal(item)}
+                          className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-600 hover:border-indigo-400 hover:text-indigo-600"
+                          title="Edit Data / Jatah PAX / Hapus"
+                          aria-label={`Edit ${item.nama}`}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
                       </div>
                     ) : (
                       <div className="flex items-center gap-2">
@@ -885,7 +946,7 @@ export default function App() {
 
             <form onSubmit={handleUnlockEditor} className="mt-4 space-y-3">
               <p className="text-xs text-slate-600">
-                Masukkan PIN panitia untuk mengaktifkan tombol check-in, ubah PAX, dan tambah peserta walk-in.
+                Masukkan PIN panitia untuk mengaktifkan tombol check-in, edit data, ubah PAX, dan tambah peserta walk-in.
               </p>
               <input
                 type="password"
@@ -914,6 +975,154 @@ export default function App() {
                 >
                   Buka Akses
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Data & Hapus Modal (2-Langkah) */}
+      {editingItem && isEditor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h2 className="text-base font-bold text-slate-900">
+                Edit Data {editingItem.type === 'toko' ? 'Toko' : 'Peserta'}
+              </h2>
+              <button
+                onClick={() => setEditingItem(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEdit} className="mt-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  {editingItem.type === 'toko' ? 'Nama Toko *' : 'Nama Peserta *'}
+                </label>
+                <input
+                  required
+                  type="text"
+                  value={editForm.nama}
+                  onChange={(e) => setEditForm((f) => ({ ...f, nama: e.target.value }))}
+                  className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm font-semibold focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+
+              {!editingItem.isWalkIn && (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Jatah PAX Undangan *
+                  </label>
+                  <input
+                    required
+                    type="number"
+                    min="0"
+                    value={editForm.invitedPax}
+                    onChange={(e) => setEditForm((f) => ({ ...f, invitedPax: e.target.value }))}
+                    className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm font-bold focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {editingItem.type === 'toko' ? (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">WIL *</label>
+                      <select
+                        value={editForm.wil}
+                        onChange={(e) => setEditForm((f) => ({ ...f, wil: e.target.value }))}
+                        className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                      >
+                        {WILS.map((w) => (
+                          <option key={w} value={w}>{w}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Kota / Wilayah</label>
+                      <input
+                        type="text"
+                        value={editForm.wilayah}
+                        onChange={(e) => setEditForm((f) => ({ ...f, wilayah: e.target.value }))}
+                        className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Strata</label>
+                      <input
+                        type="text"
+                        value={editForm.strata}
+                        onChange={(e) => setEditForm((f) => ({ ...f, strata: e.target.value }))}
+                        className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Lapisan</label>
+                      <input
+                        type="text"
+                        value={editForm.lapisan}
+                        onChange={(e) => setEditForm((f) => ({ ...f, lapisan: e.target.value }))}
+                        className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                      />
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {editingItem.type === 'other' && (
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Kategori Tambahan</label>
+                      <input
+                        type="text"
+                        value={editForm.customCategory}
+                        onChange={(e) => setEditForm((f) => ({ ...f, customCategory: e.target.value }))}
+                        className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                      />
+                    </div>
+                  )}
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">Jabatan / Keterangan</label>
+                    <input
+                      type="text"
+                      value={editForm.jabatan}
+                      onChange={(e) => setEditForm((f) => ({ ...f, jabatan: e.target.value }))}
+                      className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                    />
+                  </div>
+                </>
+              )}
+
+              <div className="flex items-center justify-between border-t border-slate-100 pt-3">
+                <button
+                  type="button"
+                  onClick={() => handleDeleteParticipant(editingItem)}
+                  className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 text-sm font-semibold text-rose-700 hover:bg-rose-100"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  <span>Hapus Data</span>
+                </button>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingItem(null)}
+                    className="h-11 rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    className="h-11 rounded-xl bg-indigo-600 px-5 text-sm font-bold text-white hover:bg-indigo-700"
+                  >
+                    Simpan
+                  </button>
+                </div>
               </div>
             </form>
           </div>
