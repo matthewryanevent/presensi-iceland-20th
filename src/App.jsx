@@ -5,7 +5,6 @@ import {
   onSnapshot,
   setDoc,
   updateDoc,
-  writeBatch,
   deleteDoc,
 } from 'firebase/firestore';
 import * as XLSX from 'xlsx';
@@ -31,10 +30,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import { db } from './firebase';
-import { INITIAL_PARTICIPANTS } from './data/initialData';
 
 // Ganti kode PIN panitia di baris ini sesuai keinginan Anda
-const EDITOR_PIN = '2010';
+const EDITOR_PIN = '0712';
 const EDITOR_STORAGE_KEY = 'phinisi_iceland_editor_mode';
 
 const COLLECTION_NAME = 'participants_iceland_20th';
@@ -68,7 +66,6 @@ export default function App() {
   const [participants, setParticipants] = useState([]);
   const [loading, setLoading] = useState(true);
   const [syncError, setSyncError] = useState('');
-  const [seeding, setSeeding] = useState(false);
 
   // Mode Editor vs Viewer
   const [isEditor, setIsEditor] = useState(() => {
@@ -114,28 +111,13 @@ export default function App() {
     invitedPax: 0,
   });
 
-  // Real-time Firestore subscription + auto-seed if empty
+  // Real-time Firestore subscription (TANPA auto-seed agar data tidak pernah tertimpa ke 0)
   useEffect(() => {
     const colRef = collection(db, COLLECTION_NAME);
     const unsub = onSnapshot(
       colRef,
-      async (snapshot) => {
+      (snapshot) => {
         setSyncError('');
-        if (snapshot.empty && !seeding) {
-          setSeeding(true);
-          try {
-            const batch = writeBatch(db);
-            INITIAL_PARTICIPANTS.forEach((item) => {
-              batch.set(doc(db, COLLECTION_NAME, item.id), item);
-            });
-            await batch.commit();
-          } catch (err) {
-            setSyncError('Gagal inisialisasi data ke Firestore: ' + err.message);
-          } finally {
-            setSeeding(false);
-          }
-          return;
-        }
         const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
         list.sort((a, b) => (a.order ?? 9999) - (b.order ?? 9999));
         setParticipants(list);
@@ -147,7 +129,7 @@ export default function App() {
       }
     );
     return () => unsub();
-  }, [seeding]);
+  }, []);
 
   function handleUnlockEditor(e) {
     e.preventDefault();
@@ -169,6 +151,7 @@ export default function App() {
   function handleLockEditor() {
     setIsEditor(false);
     setEditingItem(null);
+    setShowAddModal(false);
     try {
       localStorage.removeItem(EDITOR_STORAGE_KEY);
     } catch {
